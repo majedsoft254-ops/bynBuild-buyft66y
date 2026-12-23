@@ -1,0 +1,4 @@
+# Optional lint rules. Keep analyzer package includes out of the CI format step.
+linter:
+  rules:
+    avoid_print: true

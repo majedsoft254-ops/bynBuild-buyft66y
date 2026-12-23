@@ -1,0 +1,85 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+
+      - name: Remove unused template tests
+        run: rm -rf test
+
+      - name: Generate Android platform project
+        run: flutter create --platforms=android --org com.majedsoft --project-name majed_adsl_control .
+
+      - name: Configure router WebView network access
+        run: python3 scripts/patch_android_manifest.py
+
+      - name: Configure Android build compatibility
+        run: python3 scripts/patch_android_gradle.py
+
+      - name: Clean generated build outputs
+        run: |
+          flutter clean
+          rm -rf android/.gradle .gradle build
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Remove generated template tests
+        run: rm -rf test
+
+      - name: Generate Android launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Prepare and format Dart source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p lib
+          if [ ! -f lib/main.dart ] && [ -f main.dart ]; then
+            cp main.dart lib/main.dart
+          fi
+          if [ ! -f lib/main.dart ]; then
+            echo "ERROR: lib/main.dart is missing. Upload the contents of the project folder, not the ZIP wrapper folder."
+            echo "Repository files:"
+            find . -maxdepth 3 -type f | sort | head -200
+            exit 1
+          fi
+          dart format lib/main.dart
+
+      # Dart formatting is the source syntax gate. The Android release build below
+      # performs Flutter's compiler/type checks; avoid failing CI on non-fatal lints.
+
+      - name: Build release APK
+        run: flutter build apk --release --no-tree-shake-icons --no-pub
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MAJED-ADSL-CONTROL-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
